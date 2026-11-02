@@ -26,6 +26,13 @@ const api: DesktopApi = {
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   onThemeChanged: (cb) => ipcRenderer.on('theme:changed', (_e, theme) => cb(theme)),
 
+  getOutlineVisible: () => ipcRenderer.invoke('outline:get'),
+  setOutlineVisible: (visible) => ipcRenderer.invoke('outline:set', visible),
+  onOutlineVisibleChanged: (cb) => ipcRenderer.on('outline:changed', (_e, visible) => cb(visible)),
+
+  onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (_e, update) => cb(update)),
+  openUpdate: () => ipcRenderer.send('update:open'),
+
   confirmUnsaved: (names) => ipcRenderer.invoke('dialog:unsaved', names),
   setWindowState: (title, dirty) => ipcRenderer.send('window:state', title, dirty),
   confirmClose: () => ipcRenderer.send('app:confirm-close'),

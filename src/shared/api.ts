@@ -32,6 +32,13 @@ export type ThemeSetting = 'system' | 'light' | 'dark'
 
 export type UnsavedChoice = 'save' | 'discard' | 'cancel'
 
+/** A newer release published on GitHub. */
+export interface UpdateInfo {
+  version: string
+  /** Version of the running app */
+  current: string
+}
+
 export type MenuAction =
   | 'new'
   | 'open'
@@ -41,6 +48,9 @@ export type MenuAction =
   | 'close-tab'
   | 'next-tab'
   | 'prev-tab'
+  | 'find'
+  | 'find-next'
+  | 'find-prev'
 
 export interface DesktopApi {
   platform: NodeJS.Platform
@@ -69,6 +79,16 @@ export interface DesktopApi {
   getTheme(): Promise<ThemeSetting>
   setTheme(theme: ThemeSetting): Promise<void>
   onThemeChanged(cb: (theme: ThemeSetting) => void): void
+
+  /* document outline (shown next to the editor) */
+  getOutlineVisible(): Promise<boolean>
+  setOutlineVisible(visible: boolean): Promise<void>
+  onOutlineVisibleChanged(cb: (visible: boolean) => void): void
+
+  /* updates */
+  onUpdateAvailable(cb: (update: UpdateInfo) => void): void
+  /** Open the release page of the available update in the browser. */
+  openUpdate(): void
 
   /* window / lifecycle */
   confirmUnsaved(names: string[]): Promise<UnsavedChoice>

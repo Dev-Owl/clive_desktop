@@ -36,6 +36,30 @@
         </button>
         <button
           class="icon-btn"
+          :disabled="!activeTab"
+          :title="`Find in document (${modKey}+F)`"
+          aria-label="Find in document"
+          @click="openFind"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="M20 20l-4.4-4.4" />
+          </svg>
+        </button>
+        <button
+          class="icon-btn"
+          :class="{ 'icon-btn--on': showOutline }"
+          :title="`Document outline (${modKey}+Shift+O)`"
+          aria-label="Document outline"
+          :aria-pressed="showOutline"
+          @click="toggleOutline"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M8 12h12M8 18h12" />
+          </svg>
+        </button>
+        <button
+          class="icon-btn"
           :title="`Appearance: ${themeLabel[theme]} (click to change)`"
           :aria-label="`Appearance: ${themeLabel[theme]}`"
           @click="cycleTheme"
@@ -55,58 +79,90 @@
       </div>
     </header>
 
-    <main class="workspace">
-      <div v-for="tab in tabs" v-show="tab.id === activeId" :key="tab.id" class="doc">
-        <div v-if="tab.external" class="disk-banner" role="alert">
-          <span class="disk-banner__text">
+    <div v-if="update" class="update-banner" role="status">
+      <span class="update-banner__text">
+        CliveEdit Desktop <strong>{{ update.version }}</strong> is available — you are using {{ update.current }}.
+      </span>
+      <button class="primary" @click="downloadUpdate">Download</button>
+      <button @click="update = null">Later</button>
+    </div>
+
+    <FindBar v-if="findOpen && activeTab" ref="findBar" :root="docRoot" @close="findOpen = false" />
+
+    <main class="workspace" @scroll.capture="onDocScroll">
+      <nav v-if="outlineShown" class="outline" aria-label="Document outline">
+        <button
+          v-for="(heading, i) in headings"
+          :key="i"
+          class="outline__item"
+          :class="{ 'outline__item--current': i === currentHeadingIndex }"
+          :style="{ paddingLeft: `${10 + (heading.level - minLevel) * 14}px` }"
+          :title="heading.text"
+          @click="jumpToHeading(i)"
+        >
+          {{ heading.text }}
+        </button>
+      </nav>
+
+      <div class="docs">
+        <div
+          v-for="tab in tabs"
+          v-show="tab.id === activeId"
+          :key="tab.id"
+          :ref="(el) => setDocEl(tab.id, el)"
+          class="doc"
+        >
+          <div v-if="tab.external" class="disk-banner" role="alert">
+            <span class="disk-banner__text">
+              <template v-if="tab.external.content === null">
+                <strong>{{ tab.title }}</strong> was deleted or moved by another program.
+              </template>
+              <template v-else>
+                <strong>{{ tab.title }}</strong> was changed by another program.
+                <template v-if="isDirty(tab)">Reloading discards your unsaved changes.</template>
+              </template>
+            </span>
             <template v-if="tab.external.content === null">
-              <strong>{{ tab.title }}</strong> was deleted or moved by another program.
+              <button class="primary" @click="keepMine(tab)">Keep in Editor</button>
             </template>
             <template v-else>
-              <strong>{{ tab.title }}</strong> was changed by another program.
-              <template v-if="isDirty(tab)">Reloading discards your unsaved changes.</template>
+              <button class="primary" @click="reloadFromDisk(tab)">Reload</button>
+              <button @click="keepMine(tab)">Keep My Version</button>
             </template>
-          </span>
-          <template v-if="tab.external.content === null">
-            <button class="primary" @click="keepMine(tab)">Keep in Editor</button>
-          </template>
-          <template v-else>
-            <button class="primary" @click="reloadFromDisk(tab)">Reload</button>
-            <button @click="keepMine(tab)">Keep My Version</button>
-          </template>
-        </div>
-        <CliveEdit
-          v-model="tab.content"
-          :toolbar-items="toolbarItems"
-          :on-image-upload="(file: File) => uploadImage(tab, file)"
-          :max-image-size="MAX_IMAGE_BYTES"
-          placeholder="Start writing…"
-        />
-      </div>
-
-      <section v-if="!tabs.length" class="welcome">
-        <h1>CliveEdit Desktop</h1>
-        <p class="welcome__lead">Open a markdown file or start a new one.</p>
-        <div class="welcome__buttons">
-          <button class="primary" @click="newTab()">New document</button>
-          <button @click="openFiles">Open…</button>
-        </div>
-
-        <div v-if="recent.length" class="recent">
-          <div class="recent__head">
-            <h2>Recent</h2>
-            <button class="link" @click="clearRecent">Clear</button>
           </div>
-          <ul>
-            <li v-for="p in recent" :key="p">
-              <button class="recent__item" :title="p" @click="openPath(p)">
-                <span class="recent__name">{{ fileName(p) }}</span>
-                <span class="recent__dir">{{ p }}</span>
-              </button>
-            </li>
-          </ul>
+          <CliveEdit
+            v-model="tab.content"
+            :toolbar-items="toolbarItems"
+            :on-image-upload="(file: File) => uploadImage(tab, file)"
+            :max-image-size="MAX_IMAGE_BYTES"
+            placeholder="Start writing…"
+          />
         </div>
-      </section>
+
+        <section v-if="!tabs.length" class="welcome">
+          <h1>CliveEdit Desktop</h1>
+          <p class="welcome__lead">Open a markdown file or start a new one.</p>
+          <div class="welcome__buttons">
+            <button class="primary" @click="newTab()">New document</button>
+            <button @click="openFiles">Open…</button>
+          </div>
+
+          <div v-if="recent.length" class="recent">
+            <div class="recent__head">
+              <h2>Recent</h2>
+              <button class="link" @click="clearRecent">Clear</button>
+            </div>
+            <ul>
+              <li v-for="p in recent" :key="p">
+                <button class="recent__item" :title="p" @click="openPath(p)">
+                  <span class="recent__name">{{ fileName(p) }}</span>
+                  <span class="recent__dir">{{ p }}</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </div>
     </main>
 
     <LinkDialog
@@ -121,12 +177,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { ComponentPublicInstance } from 'vue'
 import { CliveEdit, defaultToolbarItems } from '@dev_owl/cliveedit'
 import type { EditorContext, ToolbarItem } from '@dev_owl/cliveedit'
-import type { DiskChange, MenuAction, ThemeSetting } from '../../shared/api'
+import type { DiskChange, MenuAction, ThemeSetting, UpdateInfo } from '../../shared/api'
 import { setDocumentBase } from './baseHref'
+import FindBar from './FindBar.vue'
 import LinkDialog from './LinkDialog.vue'
+import { currentHeading, parseHeadings, revealHeading } from './outline'
 
 interface Tab {
   id: number
@@ -172,6 +231,7 @@ let untitledCount = 0
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeId.value) ?? null)
+const modKey = api.platform === 'darwin' ? '⌘' : 'Ctrl'
 // The editor re-serializes markdown (LF line endings, no trailing newline),
 // so compare a normalized form to avoid flagging untouched files as changed.
 const normalize = (md: string) => md.replace(/\r\n/g, '\n').replace(/\s+$/, '')
@@ -392,6 +452,80 @@ async function exportPdf(): Promise<void> {
   }
 }
 
+/* ---- The active document's element (search, outline) ---- */
+
+const docEls = new Map<number, HTMLElement>()
+const docRoot = ref<HTMLElement | null>(null)
+
+function setDocEl(id: number, el: Element | ComponentPublicInstance | null): void {
+  if (el instanceof HTMLElement) docEls.set(id, el)
+  else docEls.delete(id)
+}
+
+watch(activeId, (id) => (docRoot.value = id === null ? null : docEls.get(id) ?? null), {
+  flush: 'post',
+  immediate: true,
+})
+
+/* ---- Search ---- */
+
+const findOpen = ref(false)
+const findBar = ref<InstanceType<typeof FindBar> | null>(null)
+
+async function openFind(): Promise<void> {
+  if (!activeTab.value) return
+  findOpen.value = true
+  await nextTick()
+  await findBar.value?.focus()
+}
+
+function findStep(delta: number): void {
+  if (findOpen.value) findBar.value?.step(delta)
+  else openFind()
+}
+
+/* ---- Outline ---- */
+
+const showOutline = ref(false)
+const headings = computed(() => (activeTab.value ? parseHeadings(activeTab.value.content) : []))
+// Shown only for documents that have headings.
+const outlineShown = computed(() => showOutline.value && headings.value.length > 0)
+const minLevel = computed(() => Math.min(...headings.value.map((h) => h.level)))
+const currentHeadingIndex = ref(-1)
+let headingFrame = 0
+
+function updateCurrentHeading(): void {
+  cancelAnimationFrame(headingFrame)
+  headingFrame = requestAnimationFrame(() => {
+    currentHeadingIndex.value =
+      outlineShown.value && docRoot.value ? currentHeading(docRoot.value, headings.value) : -1
+  })
+}
+
+watch([headings, docRoot, outlineShown], updateCurrentHeading, { flush: 'post' })
+
+function onDocScroll(): void {
+  if (outlineShown.value) updateCurrentHeading()
+}
+
+function toggleOutline(): void {
+  showOutline.value = !showOutline.value
+  api.setOutlineVisible(showOutline.value)
+}
+
+function jumpToHeading(index: number): void {
+  if (docRoot.value) revealHeading(docRoot.value, headings.value, index)
+}
+
+/* ---- Updates ---- */
+
+const update = ref<UpdateInfo | null>(null)
+
+function downloadUpdate(): void {
+  api.openUpdate()
+  update.value = null
+}
+
 /* ---- Appearance ---- */
 
 const themeLabel: Record<ThemeSetting, string> = { system: 'System', light: 'Light', dark: 'Dark' }
@@ -516,6 +650,9 @@ const menuHandlers: Record<MenuAction, () => void> = {
   'close-tab': () => activeId.value !== null && closeTab(activeId.value),
   'next-tab': () => cycleTab(1),
   'prev-tab': () => cycleTab(-1),
+  find: openFind,
+  'find-next': () => findStep(1),
+  'find-prev': () => findStep(-1),
 }
 
 onMounted(async () => {
@@ -525,7 +662,10 @@ onMounted(async () => {
   api.onFileChanged(onFileChanged)
   api.onRecentChanged((paths) => (recent.value = paths))
   api.onThemeChanged((t) => (theme.value = t))
+  api.onOutlineVisibleChanged((visible) => (showOutline.value = visible))
+  api.onUpdateAvailable((info) => (update.value = info))
   theme.value = await api.getTheme()
+  showOutline.value = await api.getOutlineVisible()
   api.onCloseRequested(onCloseRequested)
   recent.value = await api.getRecent()
   api.rendererReady()

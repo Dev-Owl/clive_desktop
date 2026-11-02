@@ -5,7 +5,16 @@ import type { FSWatcher } from 'node:fs'
 import { access, mkdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DiskChange, ImageRequest, MenuAction, OpenedFile, ResolvedImage, ThemeSetting, UnsavedChoice } from '../shared/api'
+import type {
+  DiskChange,
+  ImageRequest,
+  MenuAction,
+  OpenedFile,
+  ResolvedImage,
+  ThemeSetting,
+  UnsavedChoice,
+  UpdateInfo,
+} from '../shared/api'
 import { FILE_HOST, FILE_SCHEME } from '../shared/fileUrl'
 
 const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'mkd', 'txt']
@@ -157,7 +166,7 @@ function addRecent(path: string): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Appearance                                                        */
+/*  Settings                                                          */
 /* ------------------------------------------------------------------ */
 
 // The renderer styles itself with `prefers-color-scheme`, which follows
@@ -167,25 +176,44 @@ function addRecent(path: string): Promise<void> {
 const settingsFile = () => join(app.getPath('userData'), 'settings.json')
 const THEMES: ThemeSetting[] = ['system', 'light', 'dark']
 
-async function loadTheme(): Promise<void> {
-  try {
-    const { theme } = JSON.parse(await readFile(settingsFile(), 'utf8'))
-    if (THEMES.includes(theme)) nativeTheme.themeSource = theme
-  } catch {
-    nativeTheme.themeSource = 'system'
-  }
+const settings = {
+  theme: 'system' as ThemeSetting,
+  /** Show the document outline next to the editor */
+  outline: false,
 }
 
-async function setTheme(theme: ThemeSetting): Promise<void> {
-  if (!THEMES.includes(theme)) return
-  nativeTheme.themeSource = theme
+async function loadSettings(): Promise<void> {
   try {
-    await writeFile(settingsFile(), JSON.stringify({ theme }, null, 2))
+    const saved = JSON.parse(await readFile(settingsFile(), 'utf8'))
+    if (THEMES.includes(saved.theme)) settings.theme = saved.theme
+    if (typeof saved.outline === 'boolean') settings.outline = saved.outline
+  } catch {
+    // No settings yet — keep the defaults.
+  }
+  nativeTheme.themeSource = settings.theme
+}
+
+async function saveSettings(): Promise<void> {
+  try {
+    await writeFile(settingsFile(), JSON.stringify(settings, null, 2))
   } catch {
     // Not fatal — the choice just won't survive a restart.
   }
   buildMenu()
+}
+
+async function setTheme(theme: ThemeSetting): Promise<void> {
+  if (!THEMES.includes(theme)) return
+  settings.theme = theme
+  nativeTheme.themeSource = theme
+  await saveSettings()
   mainWindow?.webContents.send('theme:changed', theme)
+}
+
+async function setOutline(visible: boolean): Promise<void> {
+  settings.outline = visible
+  await saveSettings()
+  mainWindow?.webContents.send('outline:changed', visible)
 }
 
 function windowBackground(): string {
@@ -207,8 +235,31 @@ function buildMenu(): void {
       ]
     : [{ label: 'No Recent Documents', enabled: false }]
 
+  const checkForUpdatesItem: MenuItemConstructorOptions = {
+    label: 'Check for Updates…',
+    click: () => checkForUpdates(true),
+  }
+
   const template: MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    ...(isMac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' as const },
+              checkForUpdatesItem,
+              { type: 'separator' as const },
+              { role: 'services' as const },
+              { type: 'separator' as const },
+              { role: 'hide' as const },
+              { role: 'hideOthers' as const },
+              { role: 'unhide' as const },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]
+      : []),
     {
       label: 'File',
       submenu: [
@@ -224,13 +275,43 @@ function buildMenu(): void {
         ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const }]),
       ],
     },
-    { role: 'editMenu' },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        ...(isMac
+          ? [{ role: 'pasteAndMatchStyle' as const }, { role: 'delete' as const }, { role: 'selectAll' as const }]
+          : [{ role: 'delete' as const }, { type: 'separator' as const }, { role: 'selectAll' as const }]),
+        { type: 'separator' },
+        { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: () => sendMenu('find') },
+        { label: 'Find Next', accelerator: isMac ? 'Cmd+G' : 'F3', click: () => sendMenu('find-next') },
+        { label: 'Find Previous', accelerator: isMac ? 'Cmd+Shift+G' : 'Shift+F3', click: () => sendMenu('find-prev') },
+        ...(isMac
+          ? [
+              { type: 'separator' as const },
+              { label: 'Speech', submenu: [{ role: 'startSpeaking' as const }, { role: 'stopSpeaking' as const }] },
+            ]
+          : []),
+      ],
+    },
     {
       label: 'View',
       submenu: [
         { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => sendMenu('next-tab') },
         { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => sendMenu('prev-tab') },
         { type: 'separator' },
+        {
+          label: 'Document Outline',
+          type: 'checkbox',
+          checked: settings.outline,
+          accelerator: 'CmdOrCtrl+Shift+O',
+          click: () => setOutline(!settings.outline),
+        },
         {
           label: 'Appearance',
           submenu: [
@@ -254,6 +335,7 @@ function buildMenu(): void {
       ],
     },
     { role: 'windowMenu' },
+    ...(isMac ? [] : [{ role: 'help' as const, submenu: [checkForUpdatesItem] }]),
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
@@ -508,6 +590,101 @@ function setWatched(paths: string[]): void {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Updates                                                           */
+/* ------------------------------------------------------------------ */
+
+// New versions are published as GitHub releases (see the release workflow).
+// The app only points the user to them; downloading and installing stays
+// manual. "latest" skips drafts and pre-releases.
+
+const LATEST_RELEASE_URL = 'https://api.github.com/repos/Dev-Owl/clive_desktop/releases/latest'
+
+/** Release page of a newer version, once one was found. */
+let updateUrl: string | null = null
+let update: UpdateInfo | null = null
+let updateNoticeSent = false
+
+/** The newest published release, null while there is none. */
+async function fetchLatestRelease(): Promise<{ version: string; url: string } | null> {
+  const res = await net.fetch(LATEST_RELEASE_URL, { headers: { accept: 'application/vnd.github+json' } })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`GitHub answered with status ${res.status}.`)
+  const release = await res.json()
+  const version = String(release.tag_name ?? '').replace(/^v/i, '')
+  const url = String(release.html_url ?? '')
+  if (!version || !url.startsWith('https://github.com/')) throw new Error('Unexpected answer from GitHub.')
+  return { version, url }
+}
+
+/** True when version `a` is higher than `b` (x.y.z, pre-release suffixes ignored). */
+function isNewer(a: string, b: string): boolean {
+  const parts = (v: string) => v.split(/[-+]/)[0].split('.').map((n) => parseInt(n, 10) || 0)
+  const pa = parts(a)
+  const pb = parts(b)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (diff) return diff > 0
+  }
+  return false
+}
+
+/** Show the in-app update notice once the window can take it. */
+function sendUpdateNotice(): void {
+  if (!update || updateNoticeSent || !mainWindow || !rendererReady) return
+  updateNoticeSent = true
+  mainWindow.webContents.send('update:available', update)
+}
+
+function messageBox(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  return mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options)
+}
+
+/**
+ * On start the check is quiet: a notice appears only when there is a new
+ * version. From the menu it always answers, errors included.
+ */
+async function checkForUpdates(manual: boolean): Promise<void> {
+  const current = app.getVersion()
+  let latest: { version: string; url: string } | null
+  try {
+    latest = await fetchLatestRelease()
+  } catch (err) {
+    if (manual) {
+      await messageBox({
+        type: 'error',
+        message: 'Could not check for updates',
+        detail: (err as Error).message,
+      })
+    }
+    return
+  }
+
+  if (latest && isNewer(latest.version, current)) {
+    update = { version: latest.version, current }
+    updateUrl = latest.url
+    if (!manual) {
+      sendUpdateNotice()
+      return
+    }
+    const { response } = await messageBox({
+      type: 'info',
+      message: `CliveEdit Desktop ${latest.version} is available`,
+      detail: `You are using version ${current}. Download the new version from GitHub?`,
+      buttons: ['Download', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 0) shell.openExternal(latest.url)
+  } else if (manual) {
+    await messageBox({
+      type: 'info',
+      message: 'You’re up to date',
+      detail: `CliveEdit Desktop ${current} is the newest version.`,
+    })
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /*  IPC                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -631,6 +808,13 @@ function registerIpc(): void {
   ipcMain.handle('theme:get', () => nativeTheme.themeSource)
   ipcMain.handle('theme:set', (_e, theme: ThemeSetting) => setTheme(theme))
 
+  ipcMain.handle('outline:get', () => settings.outline)
+  ipcMain.handle('outline:set', (_e, visible: boolean) => setOutline(!!visible))
+
+  ipcMain.on('update:open', () => {
+    if (updateUrl) shell.openExternal(updateUrl)
+  })
+
   ipcMain.handle('recent:get', () => recent)
   ipcMain.handle('recent:clear', () => setRecent([]))
 
@@ -667,6 +851,7 @@ function registerIpc(): void {
       mainWindow.webContents.send('app:open-paths', pendingPaths)
       pendingPaths = []
     }
+    sendUpdateNotice()
   })
 }
 
@@ -696,13 +881,14 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     await loadRecent()
-    await loadTheme()
+    await loadSettings()
     nativeTheme.on('updated', () => mainWindow?.setBackgroundColor(windowBackground()))
     registerFileProtocol()
     registerIpc()
     buildMenu()
     pendingPaths.push(...argvFiles(process.argv))
     createMainWindow()
+    checkForUpdates(false)
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow()

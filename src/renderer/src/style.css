@@ -11,6 +11,10 @@
   --app-warn-bg: #fff8e1;
   --app-warn-border: #f0d78c;
   --app-warn-text: #9a6700;
+  --app-info-bg: #eaf1ff;
+  --app-info-border: #b6cdfb;
+  --app-find-match: rgba(250, 204, 21, 0.45);
+  --app-find-current: rgba(249, 115, 22, 0.6);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif;
   font-size: 14px;
   color: var(--app-text);
@@ -31,6 +35,10 @@
     --app-warn-bg: #3a3220;
     --app-warn-border: #5c4c22;
     --app-warn-text: #e3b341;
+    --app-info-bg: #1d2a42;
+    --app-info-border: #2c4370;
+    --app-find-match: rgba(234, 179, 8, 0.35);
+    --app-find-current: rgba(249, 115, 22, 0.6);
   }
 
   html:not(.is-print) .cliveedit {
@@ -174,6 +182,12 @@ button {
   width: 30px;
   padding: 0;
 }
+.actions .icon-btn--on,
+.findbar .icon-btn--on {
+  background: var(--app-hover);
+  border-color: var(--app-accent);
+  color: var(--app-accent);
+}
 .icon-btn svg {
   width: 16px;
   height: 16px;
@@ -194,8 +208,14 @@ button {
 .workspace {
   flex: 1;
   min-height: 0;
-  position: relative;
+  display: flex;
   background: var(--app-surface);
+}
+
+.docs {
+  flex: 1;
+  min-width: 0;
+  position: relative;
 }
 
 .doc {
@@ -409,3 +429,118 @@ html.is-print .ce-viewer { border: none; }
   color: #fff;
 }
 .modal__buttons button:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- Search ---- */
+
+.findbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--app-bg);
+  border-bottom: 1px solid var(--app-border);
+}
+.findbar__input {
+  width: min(320px, 50vw);
+  padding: 4px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: var(--app-surface);
+  color: var(--app-text);
+  font: inherit;
+}
+.findbar__input:focus {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -1px;
+}
+.findbar__input--none:focus { outline-color: #d1242f; }
+.findbar__count {
+  min-width: 72px;
+  padding: 0 6px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.findbar .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+.findbar .icon-btn:hover:not(:disabled) { background: var(--app-hover); }
+.findbar .icon-btn:disabled { opacity: 0.4; cursor: default; }
+.findbar__case { font-size: 12px; font-weight: 600; }
+
+::highlight(find-match) { background-color: var(--app-find-match); }
+::highlight(find-current) { background-color: var(--app-find-current); }
+
+/* Match boxes over the markdown textarea */
+.find-overlay {
+  position: fixed;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.find-overlay > div { position: absolute; inset: 0 auto auto 0; }
+.find-overlay__box {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--app-find-match);
+}
+.find-overlay__box--current { background: var(--app-find-current); }
+
+/* ---- Outline ---- */
+
+.outline {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 10px 6px;
+  overflow-y: auto;
+  background: var(--app-bg);
+  border-right: 1px solid var(--app-border);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.outline__item {
+  flex: none;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-muted);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outline__item:hover { background: var(--app-hover); color: var(--app-text); }
+.outline__item--current { color: var(--app-accent); font-weight: 500; }
+
+/* ---- Update available ---- */
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--app-info-bg);
+  border-bottom: 1px solid var(--app-info-border);
+}
+.update-banner__text { flex: 1; min-width: 0; }
+.update-banner button {
+  padding: 4px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: var(--app-surface);
+}
+.update-banner button.primary {
+  background: var(--app-accent);
+  border-color: var(--app-accent);
+  color: #fff;
+}
