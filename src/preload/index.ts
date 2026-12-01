@@ -10,8 +10,9 @@ const api: DesktopApi = {
   readFile: (path) => ipcRenderer.invoke('file:read', path),
   saveFile: (path, content) => ipcRenderer.invoke('file:save', path, content),
   saveAsDialog: (name, content) => ipcRenderer.invoke('dialog:save-as', name, content),
-  exportPdf: (markdown, docPath, title) =>
-    ipcRenderer.invoke('pdf:export', markdown, docPath, title, docPath ? dirToBaseHref(dirname(docPath)) : null),
+  renderPdf: (markdown, docPath, options) =>
+    ipcRenderer.invoke('pdf:render', markdown, docPath ? dirToBaseHref(dirname(docPath)) : null, options),
+  savePdf: (data, docPath, title) => ipcRenderer.invoke('pdf:save', data, docPath, title),
   watchFiles: (paths) => ipcRenderer.send('file:watch', paths),
   onFileChanged: (cb) => ipcRenderer.on('file:changed', (_e, change) => cb(change)),
 
@@ -42,7 +43,7 @@ const api: DesktopApi = {
   rendererReady: () => ipcRenderer.send('app:renderer-ready'),
 
   onPrintLoad: (cb) => ipcRenderer.on('print:load', (_e, payload) => cb(payload)),
-  printReady: () => ipcRenderer.send('print:ready'),
+  printReady: (scale) => ipcRenderer.send('print:ready', scale),
 
   pathForFile: (file) => webUtils.getPathForFile(file),
   baseHrefForFile: (filePath) => dirToBaseHref(dirname(filePath)),

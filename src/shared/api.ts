@@ -1,4 +1,4 @@
-/* Types shared between the main process, preload script and renderer. */
+/* Types (and a few constants) shared between the main process, preload script and renderer. */
 
 export interface OpenedFile {
   path: string
@@ -39,6 +39,29 @@ export interface UpdateInfo {
   current: string
 }
 
+/** Below this, text gets too small to read; the print view wraps harder instead. */
+export const MIN_PDF_SCALE = 0.5
+
+export type PdfOrientation = 'portrait' | 'landscape'
+
+export interface PdfOptions {
+  orientation: PdfOrientation
+  /** Shrink the page content when tables or images are wider than the page. */
+  fitToWidth: boolean
+}
+
+export interface PdfRender {
+  data: Uint8Array
+  /** Scale the content was printed at (1 = 100 %). */
+  scale: number
+}
+
+export interface PrintPayload {
+  markdown: string
+  baseHref: string | null
+  fitToWidth: boolean
+}
+
 export type MenuAction =
   | 'new'
   | 'open'
@@ -60,7 +83,10 @@ export interface DesktopApi {
   readFile(path: string): Promise<OpenedFile | { error: string }>
   saveFile(path: string, content: string): Promise<{ ok: true } | { error: string }>
   saveAsDialog(suggestedName: string, content: string): Promise<string | null>
-  exportPdf(markdown: string, docPath: string | null, title: string): Promise<string | null>
+  /** Render the document to PDF bytes, for the export preview. */
+  renderPdf(markdown: string, docPath: string | null, options: PdfOptions): Promise<PdfRender | { error: string }>
+  /** Ask where to save a rendered PDF and write it; null when cancelled. */
+  savePdf(data: Uint8Array, docPath: string | null, title: string): Promise<string | null>
   /** Report the open documents, so changes made outside the app are noticed. */
   watchFiles(paths: string[]): void
   onFileChanged(cb: (change: DiskChange) => void): void
@@ -100,8 +126,9 @@ export interface DesktopApi {
   rendererReady(): void
 
   /* hidden print window */
-  onPrintLoad(cb: (payload: { markdown: string; baseHref: string | null }) => void): void
-  printReady(): void
+  onPrintLoad(cb: (payload: PrintPayload) => void): void
+  /** Rendering is done; `scale` is what the content must shrink to to fit the page width. */
+  printReady(scale: number): void
 
   /** Absolute path of a file dropped onto the window. */
   pathForFile(file: File): string

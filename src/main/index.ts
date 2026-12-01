@@ -10,11 +10,15 @@ import type {
   ImageRequest,
   MenuAction,
   OpenedFile,
+  PdfOptions,
+  PdfRender,
+  PrintPayload,
   ResolvedImage,
   ThemeSetting,
   UnsavedChoice,
   UpdateInfo,
 } from '../shared/api'
+import { MIN_PDF_SCALE } from '../shared/api'
 import { FILE_HOST, FILE_SCHEME } from '../shared/fileUrl'
 
 const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'mkd', 'txt']
@@ -91,6 +95,8 @@ function createMainWindow(): void {
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
+      // Chromium's PDF viewer, used by the export preview.
+      plugins: true,
     },
   })
   mainWindow = win
@@ -469,10 +475,22 @@ async function resolveImage(req: ImageRequest): Promise<ResolvedImage | null> {
 /*  PDF export                                                        */
 /* ------------------------------------------------------------------ */
 
-async function renderPdf(markdown: string, baseHref: string | null): Promise<Buffer> {
+// A4 in inches, and the margin on every side.
+const PAGE_INCHES = { width: 8.27, height: 11.69 }
+const PAGE_MARGIN_INCHES = 0.6
+const CSS_PX_PER_INCH = 96
+
+async function renderPdf(markdown: string, baseHref: string | null, options: PdfOptions): Promise<PdfRender> {
+  const landscape = options.orientation === 'landscape'
+  const pageWidth = landscape ? PAGE_INCHES.height : PAGE_INCHES.width
+  // The hidden window is as wide as the printable area, so the layout it
+  // measures is the layout that ends up on paper.
+  const printableWidth = Math.round((pageWidth - 2 * PAGE_MARGIN_INCHES) * CSS_PX_PER_INCH)
+
   const win = new BrowserWindow({
     show: false,
-    width: 900,
+    useContentSize: true,
+    width: printableWidth,
     height: 1200,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -484,26 +502,35 @@ async function renderPdf(markdown: string, baseHref: string | null): Promise<Buf
   hardenNavigation(win)
 
   try {
-    const ready = new Promise<void>((resolve, reject) => {
+    const ready = new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Timed out rendering the document')), 30_000)
-      const onReady = (event: Electron.IpcMainEvent) => {
+      const onReady = (event: Electron.IpcMainEvent, scale: unknown) => {
         if (event.sender !== win.webContents) return
         clearTimeout(timer)
         ipcMain.removeListener('print:ready', onReady)
-        resolve()
+        resolve(typeof scale === 'number' && Number.isFinite(scale) ? scale : 1)
       }
       ipcMain.on('print:ready', onReady)
     })
 
     await loadRenderer(win, 'print')
-    win.webContents.send('print:load', { markdown, baseHref })
-    await ready
+    const payload: PrintPayload = { markdown, baseHref, fitToWidth: options.fitToWidth }
+    win.webContents.send('print:load', payload)
+    const scale = Math.min(1, Math.max(MIN_PDF_SCALE, await ready))
 
-    return await win.webContents.printToPDF({
+    const data = await win.webContents.printToPDF({
       printBackground: true,
       pageSize: 'A4',
-      margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },
+      landscape,
+      scale,
+      margins: {
+        top: PAGE_MARGIN_INCHES,
+        bottom: PAGE_MARGIN_INCHES,
+        left: PAGE_MARGIN_INCHES,
+        right: PAGE_MARGIN_INCHES,
+      },
     })
+    return { data: new Uint8Array(data), scale }
   } finally {
     win.destroy()
   }
@@ -764,25 +791,32 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(
-    'pdf:export',
-    async (_e, markdown: string, docPath: string | null, title: string, baseHref: string | null) => {
-      const defaultName = (docPath ? basename(docPath, extname(docPath)) : title) + '.pdf'
-      const defaultPath = docPath ? join(dirname(docPath), defaultName) : defaultName
-      const result = await dialog.showSaveDialog(mainWindow!, {
-        defaultPath,
-        filters: [{ name: 'PDF', extensions: ['pdf'] }],
-      })
-      if (result.canceled || !result.filePath) return null
+    'pdf:render',
+    async (_e, markdown: string, baseHref: string | null, options: PdfOptions) => {
       try {
-        const pdf = await renderPdf(markdown, baseHref)
-        await writeFile(result.filePath, pdf)
-        return result.filePath
+        return await renderPdf(markdown, baseHref, options)
       } catch (err) {
-        dialog.showErrorBox('PDF export failed', (err as Error).message)
-        return null
+        return { error: (err as Error).message }
       }
     },
   )
+
+  ipcMain.handle('pdf:save', async (_e, data: Uint8Array, docPath: string | null, title: string) => {
+    const defaultName = (docPath ? basename(docPath, extname(docPath)) : title) + '.pdf'
+    const defaultPath = docPath ? join(dirname(docPath), defaultName) : defaultName
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      defaultPath,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (result.canceled || !result.filePath) return null
+    try {
+      await writeFile(result.filePath, data)
+      return result.filePath
+    } catch (err) {
+      dialog.showErrorBox('PDF export failed', (err as Error).message)
+      return null
+    }
+  })
 
   ipcMain.handle('image:pick', async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {

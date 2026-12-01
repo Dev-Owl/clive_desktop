@@ -347,6 +347,24 @@ button {
 
 html.is-print, html.is-print body { background: #fff; }
 html.is-print .ce-viewer { border: none; }
+/* No scrollbar eating into the width the content is measured against. */
+html.is-print::-webkit-scrollbar { display: none; }
+
+/* Nothing may run off the side of the page: on paper there is no scrolling.
+ * Applied on screen too, so the window measures the printed layout. */
+.print .ce-viewer__content { overflow-wrap: break-word; }
+.print .ce-viewer__content pre {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.print .ce-viewer__content pre code { white-space: inherit; }
+.print .ce-viewer__content img,
+.print .ce-viewer__content svg,
+.print .ce-viewer__content video { max-width: 100%; }
+/* Last resort for tables too wide to shrink: break cells inside words. */
+.print--squeeze .ce-viewer__content th,
+.print--squeeze .ce-viewer__content td { overflow-wrap: anywhere; }
 
 @media print {
   .print .ce-viewer__content pre,
@@ -429,6 +447,76 @@ html.is-print .ce-viewer { border: none; }
   color: #fff;
 }
 .modal__buttons button:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- PDF export preview ---- */
+
+.modal-backdrop--wide { place-items: center; padding: 0; }
+.modal.export {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, calc(100vw - 48px));
+  height: calc(100vh - 64px);
+  padding: 14px 16px 12px;
+  outline: none;
+}
+.export__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.export__head h2 { margin: 0; }
+.export__options { display: flex; align-items: center; gap: 16px; }
+.modal .export__check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.modal .export__check input { width: auto; margin: 0; }
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.segmented button {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 0;
+  background: var(--app-surface);
+  color: var(--app-text);
+}
+.segmented button + button { border-left: 1px solid var(--app-border); }
+.segmented button.segmented--on { background: var(--app-accent); color: #fff; }
+.export__preview {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #525659;
+}
+.export__preview iframe { width: 100%; height: 100%; border: none; display: block; }
+.export__status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 0.35);
+  color: #fff;
+  text-align: center;
+}
+.export__status--error { background: var(--app-surface); color: var(--app-text); }
+.export__foot { display: flex; align-items: center; gap: 12px; }
+.export__foot .modal__buttons { margin-top: 12px; margin-left: auto; }
+.export__note { margin-top: 12px; font-size: 12px; color: var(--app-muted); }
 
 /* ---- Search ---- */
 

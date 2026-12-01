@@ -31,9 +31,7 @@
       <div class="actions">
         <button @click="openFiles">Open</button>
         <button :disabled="!activeTab" @click="saveActive()">Save</button>
-        <button :disabled="!activeTab || exporting" @click="exportPdf">
-          {{ exporting ? 'Exporting…' : 'Export PDF' }}
-        </button>
+        <button :disabled="!activeTab || !!exportRequest" @click="exportPdf">Export PDF</button>
         <button
           class="icon-btn"
           :disabled="!activeTab"
@@ -172,6 +170,15 @@
       @cancel="linkRequest.done(null)"
     />
 
+    <ExportDialog
+      v-if="exportRequest"
+      :markdown="exportRequest.markdown"
+      :doc-path="exportRequest.docPath"
+      :title="exportRequest.title"
+      @close="exportRequest = null"
+      @exported="onExported"
+    />
+
     <div v-if="toast" class="toast" role="status">{{ toast }}</div>
   </div>
 </template>
@@ -183,6 +190,7 @@ import { CliveEdit, defaultToolbarItems } from '@dev_owl/cliveedit'
 import type { EditorContext, ToolbarItem } from '@dev_owl/cliveedit'
 import type { DiskChange, MenuAction, ThemeSetting, UpdateInfo } from '../../shared/api'
 import { setDocumentBase } from './baseHref'
+import ExportDialog from './ExportDialog.vue'
 import FindBar from './FindBar.vue'
 import LinkDialog from './LinkDialog.vue'
 import { currentHeading, parseHeadings, revealHeading } from './outline'
@@ -222,7 +230,7 @@ const MAX_IMAGE_BYTES = 100 * 1024 * 1024
 const tabs = ref<Tab[]>([])
 const activeId = ref<number | null>(null)
 const recent = ref<string[]>([])
-const exporting = ref(false)
+const exportRequest = ref<{ markdown: string; docPath: string | null; title: string } | null>(null)
 const toast = ref('')
 const theme = ref<ThemeSetting>('system')
 
@@ -440,16 +448,16 @@ function keepMine(tab: Tab): void {
 /* ---- PDF ---- */
 
 async function exportPdf(): Promise<void> {
-  const tab = activeTab.value
-  if (!tab || exporting.value) return
+  if (!activeTab.value || exportRequest.value) return
   await settle()
-  exporting.value = true
-  try {
-    const out = await api.exportPdf(tab.content, tab.path, tab.title.replace(/\.[^.]+$/, ''))
-    if (out) showToast(`Exported ${fileName(out)}`)
-  } finally {
-    exporting.value = false
-  }
+  const tab = activeTab.value
+  if (!tab) return
+  exportRequest.value = { markdown: tab.content, docPath: tab.path, title: tab.title.replace(/\.[^.]+$/, '') }
+}
+
+function onExported(path: string): void {
+  exportRequest.value = null
+  showToast(`Exported ${fileName(path)}`)
 }
 
 /* ---- The active document's element (search, outline) ---- */
